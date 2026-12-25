@@ -1,19 +1,62 @@
-"""Shh, He Is Winning -- writes the entry picture to /output/entry.png.
+# SPDX-License-Identifier: MIT
+"""Shh, He Is Winning — make.fun one-image entry.
 
-The picture ships in this repository as entry.jpg (1024x1024 JPEG);
-the program copies its bytes to the output path unchanged.
+Copies the bundled entry.jpg to entry.png in the output directory
+($MAKEFUN_OUTPUT_DIR, falling back to /output), after verifying the
+JPEG magic bytes and that the file is at most 1 MiB.
 """
+
 import os
 import shutil
+import sys
+from pathlib import Path
+
+MAX_BYTES = 1024 * 1024  # 1 MiB
+JPEG_MAGIC = b"\xff\xd8\xff"
 
 
-def main():
-    here = os.path.dirname(os.path.abspath(__file__))
-    out = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-    os.makedirs(out, exist_ok=True)
-    shutil.copyfile(os.path.join(here, "entry.jpg"),
-                    os.path.join(out, "entry.png"))
+def validate(path: Path) -> int:
+    size = path.stat().st_size
+    if size == 0:
+        raise ValueError(f"{path} is empty")
+    if size > MAX_BYTES:
+        raise ValueError(f"{path} is {size} bytes, over the 1 MiB limit")
+    with path.open("rb") as fh:
+        magic = fh.read(len(JPEG_MAGIC))
+    if magic != JPEG_MAGIC:
+        raise ValueError(f"{path} does not start with JPEG magic bytes")
+    return size
+
+
+def main() -> int:
+    source = Path(__file__).resolve().parent / "entry.jpg"
+    if not source.is_file():
+        print(f"missing source image: {source}", file=sys.stderr)
+        return 1
+
+    try:
+        size = validate(source)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+    output_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    destination = output_dir / "entry.png"
+    shutil.copyfile(source, destination)
+
+    try:
+        copied = validate(destination)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    if copied != size:
+        print("copied file size does not match source", file=sys.stderr)
+        return 1
+
+    print(f"wrote {destination} ({copied} bytes)")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
